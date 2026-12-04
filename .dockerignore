@@ -1,0 +1,20 @@
+# Dependencies & build output
+node_modules
+dist
+npm-debug.log*
+
+# Biến môi trường nhạy cảm (tuyệt đối không đóng gói vào image)
+.env
+.env.*
+!.env.example
+
+# Kiểm thử, tài liệu & metadata phát triển
+.git
+.gitignore
+.sdd
+.claude
+.vscode
+tests
+docs
+public/uploads
+*.md

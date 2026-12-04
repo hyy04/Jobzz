@@ -19,6 +19,7 @@ import { registerWorkerWalletRoutes } from './interface/http/routes/worker-walle
 import { registerAdminWithdrawalRoutes } from './interface/http/routes/admin-withdrawal.routes';
 import { registerAuthRoutes } from './interface/http/routes/auth.routes';
 import { registerWebRoutes } from './interface/http/routes/web.routes';
+import { registerHealthRoute } from './interface/http/routes/health.routes';
 import { registerAuthGuardDependencies } from './interface/http/guards/auth.guard';
 import { CreateFreelanceTaskUseCase } from './usecase/create-freelance-task.usecase';
 import { UpdateFreelanceTaskUseCase } from './usecase/update-freelance-task.usecase';
@@ -74,13 +75,15 @@ import { InMemoryTaskAuditLogRepository } from './infra/repositories/in-memory-a
 import { InMemoryWalletRepository } from './infra/repositories/in-memory-wallet.repository';
 import { InMemoryWithdrawalRequestRepository } from './infra/repositories/in-memory-withdrawal-request.repository';
 import { InMemoryUserRepository } from './infra/repositories/in-memory-user.repository';
-import { LocalStorageAdapter } from './infra/storage/local-storage.adapter';
 import { LiveTaskProgressAdapter } from './infra/adapters/live-task-progress.adapter';
 import { ScryptPasswordHasherAdapter } from './infra/security/scrypt-password-hasher.adapter';
 import { HmacJwtTokenAdapter } from './infra/security/hmac-jwt-token.adapter';
 import { InMemoryLoginThrottleAdapter } from './infra/security/in-memory-login-throttle.adapter';
 import { InMemoryTokenRevocationAdapter } from './infra/security/in-memory-token-revocation.adapter';
 import { AuthRuntimeConfig, loadAuthConfig } from './infra/config/auth-config';
+import { loadProxyConfig, loadStorageConfig, StorageMode } from './infra/config/runtime-config';
+import { createStoragePort } from './infra/storage/storage-factory';
+import { checkDatabaseHealth, DbHealthChecker } from './infra/database/db-health.adapter';
 
 export interface BuildAppOptions {
   taskRepository?: TaskRepositoryPort;
@@ -88,6 +91,7 @@ export interface BuildAppOptions {
   taskProgressPort?: TaskProgressPort;
   taskAuditLogPort?: TaskAuditLogPort;
   storagePort?: StoragePort;
+  storageMode?: StorageMode;
   walletPort?: WalletPort;
   withdrawalRequestRepository?: WithdrawalRequestRepositoryPort;
   userRepository?: UserRepositoryPort;
@@ -96,22 +100,18 @@ export interface BuildAppOptions {
   tokenRevocation?: TokenRevocationPort;
   loginThrottle?: LoginThrottlePort;
   authConfig?: AuthRuntimeConfig;
+  trustProxy?: boolean | number;
+  checkDbHealth?: DbHealthChecker;
+  env?: NodeJS.ProcessEnv;
   publicDir?: string;
 }
 
-/**
- * Khởi tạo Fastify Application Server với Clean Architecture DI & Real Auth Guards
- */
-export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
-  const app = Fastify({ logger: false });
-  const authConfig = options.authConfig || loadAuthConfig();
-
+function registerContentParsers(app: FastifyInstance): void {
   app.addContentTypeParser(
     ['image/png', 'image/jpeg', 'image/webp', 'application/octet-stream'],
     { parseAs: 'buffer' },
     (_req, body, done) => done(null, body)
   );
-
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body: string, done) => {
     if (!body || body.trim() === '') return done(null, {});
     try {
@@ -121,20 +121,31 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       done(err, undefined);
     }
   });
+}
 
+/**
+ * Khởi tạo Fastify Application Server với Clean Architecture DI, Real Auth & Production Controls
+ * @ears .sdd/features/production-readiness/SPEC.md#REQ-PROD-001
+ * @ears .sdd/features/production-readiness/SPEC.md#REQ-PROD-007
+ * @ears .sdd/features/production-readiness/SPEC.md#REQ-PROD-010
+ */
+export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
+  const env = options.env || process.env;
+  const authConfig = options.authConfig || loadAuthConfig(env);
+  const trustProxy = options.trustProxy !== undefined ? options.trustProxy : loadProxyConfig(env).trustProxy;
+  const app = Fastify({ logger: false, trustProxy });
+
+  registerContentParsers(app);
   app.setErrorHandler(globalErrorHandler);
-  app.get('/health', async () => ({
-    status: 'UP',
-    service: 'Jobzz Bounty Task Platform',
-    timestamp: new Date().toISOString(),
-  }));
 
-  const usePrisma = Boolean(process.env.DATABASE_URL);
+  const usePrisma = Boolean(env.DATABASE_URL);
   const taskRepo = options.taskRepository || (usePrisma ? new PrismaTaskRepository() : new InMemoryTaskRepository(true));
   const claimRepo = options.taskClaimRepository || (usePrisma ? new PrismaTaskClaimRepository() : new InMemoryTaskClaimRepository());
   const progressPort = options.taskProgressPort || new LiveTaskProgressAdapter(claimRepo);
   const auditLogPort = options.taskAuditLogPort || (usePrisma ? new PrismaTaskAuditLogRepository() : new InMemoryTaskAuditLogRepository());
-  const storagePort = options.storagePort || new LocalStorageAdapter();
+  const resolvedStorage = options.storagePort
+    ? { storagePort: options.storagePort, mode: options.storageMode || ('local' as StorageMode) }
+    : createStoragePort(loadStorageConfig(env), { isProduction: authConfig.isProduction });
   const walletPort = options.walletPort || (usePrisma ? new PrismaWalletRepository() : new InMemoryWalletRepository());
   const withdrawalRepo = options.withdrawalRequestRepository || (usePrisma ? new PrismaWithdrawalRequestRepository() : new InMemoryWithdrawalRequestRepository(walletPort));
 
@@ -142,7 +153,12 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     walletPort.setLockedBalanceProvider((wId) => withdrawalRepo.getLockedBalance(wId));
   }
 
-  // Auth infrastructure & guards (REQ-AUTH-001..018)
+  registerHealthRoute(app, {
+    environment: env.NODE_ENV || 'development',
+    storageMode: resolvedStorage.mode,
+    checkDbHealth: options.checkDbHealth || (() => checkDatabaseHealth(usePrisma)),
+  });
+
   const userRepo = options.userRepository || (usePrisma ? new PrismaUserRepository() : new InMemoryUserRepository());
   const passwordHasher = options.passwordHasher || new ScryptPasswordHasherAdapter();
   const tokenService = options.tokenService || new HmacJwtTokenAdapter(authConfig.authSecret);
@@ -150,83 +166,34 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const loginThrottle = options.loginThrottle || new InMemoryLoginThrottleAdapter();
 
   registerAuthGuardDependencies(app, { tokenService, tokenRevocation, userRepository: userRepo });
-
-  // Bootstrap Admin từ cấu hình môi trường an toàn khi app sẵn sàng (REQ-AUTH-009)
-  const bootstrapAdminUseCase = new BootstrapAdminUseCase(userRepo, passwordHasher);
   if (authConfig.adminBootstrap) {
     const adminCfg = authConfig.adminBootstrap;
-    app.addHook('onReady', async () => {
-      await bootstrapAdminUseCase.execute(adminCfg);
-    });
+    const bootstrapAdmin = new BootstrapAdminUseCase(userRepo, passwordHasher);
+    app.addHook('onReady', async () => { await bootstrapAdmin.execute(adminCfg); });
   }
 
-  // Controllers & Routes
-  const authController = new AuthController(
+  registerAuthRoutes(app, new AuthController(
     new RegisterWorkerUseCase(userRepo, passwordHasher, tokenService),
     new LoginWorkerUseCase(userRepo, passwordHasher, tokenService, loginThrottle),
     new LoginAdminUseCase(userRepo, passwordHasher, tokenService, tokenRevocation, loginThrottle),
     new GetCurrentUserUseCase(userRepo),
     new LogoutUserUseCase(tokenService, tokenRevocation),
     authConfig.cookieSecure
-  );
-
-  registerAuthRoutes(app, authController);
-  registerTaskRoutes(
-    app,
-    new TaskController(
-      new CreateFreelanceTaskUseCase(taskRepo, auditLogPort),
-      new UpdateFreelanceTaskUseCase(taskRepo, progressPort, auditLogPort),
-      new ChangeTaskStatusUseCase(taskRepo, auditLogPort),
-      new GetFreelanceTaskDetailsUseCase(taskRepo, progressPort),
-      new ListFreelanceTasksUseCase(taskRepo)
-    )
-  );
-  registerPublicTaskRoutes(
-    app,
-    new PublicTaskController(
-      new BrowsePublicTasksUseCase(taskRepo, progressPort),
-      new GetPublicTaskDetailsUseCase(taskRepo, progressPort)
-    )
-  );
-  registerClaimRoutes(
-    app,
-    new TaskClaimController(
-      new ClaimTaskSlotUseCase(taskRepo, claimRepo),
-      new CancelTaskClaimUseCase(claimRepo),
-      claimRepo,
-      new ListWorkerClaimsUseCase(claimRepo, taskRepo)
-    )
-  );
-  registerUploadRoutes(app, new ProofUploadController(new UploadProofImageUseCase(storagePort)));
-  registerSubmissionRoutes(
-    app,
-    new TaskSubmissionController(new SubmitTaskProofUseCase(claimRepo, taskRepo), new GetClaimDetailsUseCase(claimRepo, taskRepo))
-  );
-  registerAdminSubmissionRoutes(
-    app,
-    new AdminSubmissionController(
-      new ListSubmittedClaimsUseCase(claimRepo, taskRepo),
-      new GetSubmissionDetailsUseCase(claimRepo, taskRepo),
-      new ApproveTaskSubmissionUseCase(claimRepo, taskRepo, walletPort),
-      new RejectTaskSubmissionUseCase(claimRepo)
-    )
-  );
-  registerWorkerWalletRoutes(
-    app,
-    new WorkerWalletController(
-      new GetWorkerWalletUseCase(walletPort, withdrawalRepo),
-      new CreateWithdrawalRequestUseCase(walletPort, withdrawalRepo),
-      new ListWorkerWithdrawalsUseCase(withdrawalRepo)
-    )
-  );
-  registerAdminWithdrawalRoutes(
-    app,
-    new AdminWithdrawalController(
-      new ListAdminWithdrawalsUseCase(withdrawalRepo),
-      new ProcessWithdrawalPayoutUseCase(withdrawalRepo),
-      new RejectWithdrawalPayoutUseCase(withdrawalRepo)
-    )
-  );
+  ));
+  registerTaskRoutes(app, new TaskController(
+    new CreateFreelanceTaskUseCase(taskRepo, auditLogPort),
+    new UpdateFreelanceTaskUseCase(taskRepo, progressPort, auditLogPort),
+    new ChangeTaskStatusUseCase(taskRepo, auditLogPort),
+    new GetFreelanceTaskDetailsUseCase(taskRepo, progressPort),
+    new ListFreelanceTasksUseCase(taskRepo)
+  ));
+  registerPublicTaskRoutes(app, new PublicTaskController(new BrowsePublicTasksUseCase(taskRepo, progressPort), new GetPublicTaskDetailsUseCase(taskRepo, progressPort)));
+  registerClaimRoutes(app, new TaskClaimController(new ClaimTaskSlotUseCase(taskRepo, claimRepo), new CancelTaskClaimUseCase(claimRepo), claimRepo, new ListWorkerClaimsUseCase(claimRepo, taskRepo)));
+  registerUploadRoutes(app, new ProofUploadController(new UploadProofImageUseCase(resolvedStorage.storagePort)));
+  registerSubmissionRoutes(app, new TaskSubmissionController(new SubmitTaskProofUseCase(claimRepo, taskRepo), new GetClaimDetailsUseCase(claimRepo, taskRepo)));
+  registerAdminSubmissionRoutes(app, new AdminSubmissionController(new ListSubmittedClaimsUseCase(claimRepo, taskRepo), new GetSubmissionDetailsUseCase(claimRepo, taskRepo), new ApproveTaskSubmissionUseCase(claimRepo, taskRepo, walletPort), new RejectTaskSubmissionUseCase(claimRepo)));
+  registerWorkerWalletRoutes(app, new WorkerWalletController(new GetWorkerWalletUseCase(walletPort, withdrawalRepo), new CreateWithdrawalRequestUseCase(walletPort, withdrawalRepo), new ListWorkerWithdrawalsUseCase(withdrawalRepo)));
+  registerAdminWithdrawalRoutes(app, new AdminWithdrawalController(new ListAdminWithdrawalsUseCase(withdrawalRepo), new ProcessWithdrawalPayoutUseCase(withdrawalRepo), new RejectWithdrawalPayoutUseCase(withdrawalRepo)));
   registerWebRoutes(app, options.publicDir);
 
   return app;

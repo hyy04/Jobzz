@@ -4,8 +4,12 @@
   "description": "Nền tảng nhiệm vụ freelance tự do Jobzz",
   "main": "dist/src/app.js",
   "scripts": {
-    "build": "tsc",
+    "postinstall": "prisma generate",
+    "build": "tsc -p tsconfig.build.json",
     "start": "node dist/src/server.js",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push --skip-generate",
+    "db:migrate:deploy": "prisma migrate deploy",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"

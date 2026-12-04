@@ -87,3 +87,18 @@ Dùng một record cho từng contract đã fixed. Giữ placeholder khi chưa c
 - Review and execution evidence: `.sdd/features/user-auth/TASKS.md` (`E-user-auth-all-A1`), `.sdd/reviews/post-code-user-auth.md` (`APPROVED`, Admin, `2026-12-04T12:40:17+07:00`)
 - Last sync: 2026-12-04 (`/sdd-sync` sau khi Post-Code Review được Admin duyệt `APPROVED`)
 - Unresolved decision: none
+
+### Contract: health-observability-http-contract
+- Version: 1.0.0
+- Status: FROZEN
+- Producer: production-readiness (`src/interface/http/routes/health.routes.ts`, `src/infra/database/db-health.adapter.ts`)
+- Consumers: Render health probe (`healthCheckPath: /health`), Docker `HEALTHCHECK`, operator monitoring, `tests/integration/api/task-api.spec.ts`, `tests/integration/api/production-health-proxy.spec.ts`
+- Owner: `@lead-architect`
+- Shape and semantics:
+  - Public endpoint `GET /health` (không yêu cầu đăng nhập), bảo toàn trường tương thích ngược `{ status, service, timestamp }` và mở rộng `{ environment, database: { mode: 'postgresql' | 'in-memory', status: 'connected' | 'disconnected' | 'in-memory', latency_ms }, storage: { mode: 'supabase' | 'local' } }`.
+  - Trả HTTP `200` (`status: 'UP'`) khi khỏe mạnh và HTTP `503` (`status: 'DEGRADED'`) khi PostgreSQL mất kết nối hoặc quá timeout `3_000 ms`; tuyệt đối không rò rỉ `DATABASE_URL`, secret hay stack trace.
+- Compatibility: compatible (additive backward-compatible)
+- Linked requirements/tasks: `REQ-PROD-010..012`, `NFR-PERF-01`, `T002-PROD`, `T005-PROD`
+- Review and execution evidence: `.sdd/features/production-readiness/TASKS.md` (`E-production-readiness-all-A1`), `.sdd/reviews/post-code-production-readiness.md` (`APPROVED`, Admin, `2026-12-04T22:09:12+07:00`)
+- Last sync: 2026-12-04 (`/sdd-sync` sau khi Post-Code Review `production-readiness` được Admin duyệt `APPROVED`)
+- Unresolved decision: none

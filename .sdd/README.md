@@ -23,6 +23,7 @@
 | `review-task-submission` | Xem và Duyệt bài nộp bằng chứng (Review Submissions) cho Admin | Admin (@admin) | IMPLEMENTED | `.sdd/features/review-task-submission/` |
 | `wallet-and-withdrawal` | Ví Xu cá nhân và Rút tiền về Ngân hàng cho Worker | Worker Team (@worker-team) & Admin | IMPLEMENTED | `.sdd/features/wallet-and-withdrawal/` |
 | `user-auth` | Hệ thống Xác thực và Phân quyền Người dùng (Authentication & Authorization) | Security & Platform Team (@architecture-team) | IMPLEMENTED | `.sdd/features/user-auth/` |
+| `production-readiness` | Sẵn sàng Hạ tầng Production & Vận hành 24/7 (Cloud Storage, Proxy, Health, Docker/Render) | Platform & Infrastructure Team (@architecture-team) | IMPLEMENTED | `.sdd/features/production-readiness/` |
 
 ## Cấu trúc feature
 
