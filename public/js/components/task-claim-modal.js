@@ -1,5 +1,6 @@
 import { escapeHtml } from '../utils/html-escaper.js';
-import { getCurrentRole } from './navbar.js';
+import { getCurrentRole } from '../auth-state.js';
+import { openAuthModal } from './auth-modal.js';
 import { showToast } from './toast-modal.js';
 import { ApiClient } from '../api.js';
 
@@ -293,7 +294,9 @@ export function openTaskClaimModal(
                 ? 'Hãy kiểm tra kỹ ảnh và nội dung trước khi bấm Nộp bài nhận Xu.'
                 : isWorker
                 ? 'Sau khi nhận việc, slot sẽ được giữ chỗ và đếm ngược thời gian.'
-                : '⚠️ Vui lòng chuyển sang vai trò WORKER để nhận việc.'
+                : role === 'ADMIN'
+                ? '⚠️ Tài khoản Quản trị viên không thể nhận việc Worker.'
+                : '🔐 Đăng nhập hoặc tạo tài khoản Người làm để nhận việc ngay.'
             }
           </div>
           <div class="flex items-center space-x-3 w-full sm:w-auto">
@@ -311,11 +314,11 @@ export function openTaskClaimModal(
               </button>`
                 : `
               <button id="btn-action-claim" class="flex-1 sm:flex-none px-6 py-2.5 text-xs font-bold text-white rounded-xl shadow-md transition ${
-                isWorker
-                  ? 'bg-brand-600 hover:bg-brand-700 cursor-pointer'
-                  : 'bg-slate-400 cursor-not-allowed opacity-75'
+                role === 'ADMIN'
+                  ? 'bg-slate-400 cursor-not-allowed opacity-75'
+                  : 'bg-brand-600 hover:bg-brand-700 cursor-pointer'
               }">
-                Nhận việc ngay (${task.execution_time_minutes}p)
+                ${isWorker ? `Nhận việc ngay (${task.execution_time_minutes}p)` : 'Đăng nhập để nhận việc'}
               </button>`
             }
           </div>
@@ -331,12 +334,21 @@ export function openTaskClaimModal(
   container.querySelector('#btn-close-claim-modal')?.addEventListener('click', closeModal);
   container.querySelector('#btn-cancel-modal')?.addEventListener('click', closeModal);
 
-  // 1. Logic khi chưa claim: Nhận việc ngay
+  // 1. Logic khi chưa claim: Nhận việc ngay (REQ-AUTH-021)
   const claimBtn = container.querySelector('#btn-action-claim');
   if (claimBtn) {
     claimBtn.addEventListener('click', async () => {
+      if (role === 'ADMIN') {
+        showToast('Tài khoản Quản trị viên không thể nhận việc. Vui lòng dùng tài khoản Worker!', 'warning');
+        return;
+      }
+
       if (!isWorker) {
-        showToast('Vui lòng chọn vai trò WORKER trên thanh điều hướng để nhận việc!', 'warning');
+        openAuthModal(
+          'login',
+          () => openTaskClaimModal(task, onClaimSuccess, onCancelSuccess, activeClaim, onSubmitSuccess),
+          'Đăng nhập hoặc đăng ký tài khoản Worker để giữ chỗ làm nhiệm vụ này.'
+        );
         return;
       }
 

@@ -21,6 +21,8 @@
 | `browse-and-claim-task` | Xem danh sách nhiệm vụ và Nhận việc cho Worker | Worker Team (@worker-team) | IMPLEMENTED | `.sdd/features/browse-and-claim-task/` |
 | `submit-task-proof` | Nộp bằng chứng nhiệm vụ (Submit Proof) cho Worker | Worker Team (@worker-team) | IMPLEMENTED | `.sdd/features/submit-task-proof/` |
 | `review-task-submission` | Xem và Duyệt bài nộp bằng chứng (Review Submissions) cho Admin | Admin (@admin) | IMPLEMENTED | `.sdd/features/review-task-submission/` |
+| `wallet-and-withdrawal` | Ví Xu cá nhân và Rút tiền về Ngân hàng cho Worker | Worker Team (@worker-team) & Admin | IMPLEMENTED | `.sdd/features/wallet-and-withdrawal/` |
+| `user-auth` | Hệ thống Xác thực và Phân quyền Người dùng (Authentication & Authorization) | Security & Platform Team (@architecture-team) | IMPLEMENTED | `.sdd/features/user-auth/` |
 
 ## Cấu trúc feature
 

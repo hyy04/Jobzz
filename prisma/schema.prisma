@@ -107,3 +107,48 @@ model WalletTransaction {
   @@map("wallet_transactions")
 }
 
+model WithdrawalRequest {
+  id                  String    @id @default(uuid())
+  worker_id           String    @db.VarChar(100)
+  amount_coins        Int
+  bank_name           String    @db.VarChar(100)
+  account_number      String    @db.VarChar(50)
+  account_holder_name String    @db.VarChar(150)
+  status              String    @default("PENDING_PAYOUT") @db.VarChar(20)
+  rejection_reason    String?   @db.Text
+  payout_ref_code     String?   @db.VarChar(100)
+  processed_by        String?   @db.VarChar(100)
+  paid_at             DateTime?
+  rejected_at         DateTime?
+  created_at          DateTime  @default(now())
+  updated_at          DateTime  @updatedAt
+
+  @@index([worker_id, status])
+  @@index([status, created_at])
+  @@map("withdrawal_requests")
+}
+
+model User {
+  id            String   @id @default(uuid())
+  email         String?  @unique @db.VarChar(254)
+  phone         String?  @unique @db.VarChar(20)
+  full_name     String   @db.VarChar(100)
+  password_hash String   @db.VarChar(255)
+  role          String   @default("WORKER") @db.VarChar(20)
+  status        String   @default("ACTIVE") @db.VarChar(20)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  @@index([role, status])
+  @@map("users")
+}
+
+model RevokedToken {
+  jti        String   @id @db.VarChar(100)
+  expires_at DateTime
+  revoked_at DateTime @default(now())
+
+  @@index([expires_at])
+  @@map("revoked_tokens")
+}
+

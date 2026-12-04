@@ -1,4 +1,5 @@
 import { DomainError } from '../../shared/errors/domain.error';
+import { InsufficientWalletBalanceError } from '../../shared/errors/claim-errors';
 
 export interface CreateWorkerWalletProps {
   id?: string;
@@ -86,6 +87,35 @@ export class WorkerWallet {
   public credit(amount: number, now: Date = new Date()): void {
     if (!Number.isInteger(amount) || amount <= 0) {
       throw new NegativeAmountError();
+    }
+    this._balance += amount;
+    this._updatedAt = now;
+  }
+
+  /**
+   * Tạm khóa/khấu trừ số Xu khả dụng để đặt lệnh rút tiền (REQ-WAW-005)
+   * @param amount Số xu rút (phải > 0 và <= balance)
+   * @param now Thời điểm giao dịch
+   */
+  public holdForWithdrawal(amount: number, now: Date = new Date()): void {
+    if (!Number.isInteger(amount) || amount <= 0) {
+      throw new NegativeAmountError('Số Xu yêu cầu rút phải là số nguyên dương lớn hơn 0.');
+    }
+    if (amount > this._balance) {
+      throw new InsufficientWalletBalanceError(this._balance, amount);
+    }
+    this._balance -= amount;
+    this._updatedAt = now;
+  }
+
+  /**
+   * Hoàn trả số Xu vào số dư khả dụng khi yêu cầu rút tiền bị từ chối (REQ-WAW-017)
+   * @param amount Số xu hoàn trả
+   * @param now Thời điểm giao dịch
+   */
+  public releaseRefund(amount: number, now: Date = new Date()): void {
+    if (!Number.isInteger(amount) || amount <= 0) {
+      throw new NegativeAmountError('Số Xu hoàn trả phải là số nguyên dương lớn hơn 0.');
     }
     this._balance += amount;
     this._updatedAt = now;

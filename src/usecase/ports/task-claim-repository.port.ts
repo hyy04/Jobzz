@@ -4,6 +4,7 @@ import { SubmittedProofItem } from '../../domain/value-objects/submitted-proof.v
 
 export interface SubmittedClaimsFilter {
   taskId?: string;
+  status?: string;
   page: number;
   limit: number;
 }
@@ -34,6 +35,11 @@ export interface TaskClaimRepositoryPort {
    * Lấy toàn bộ các lượt claim của một Worker trên một nhiệm vụ cụ thể
    */
   findByTaskAndWorker(taskId: string, workerId: string): Promise<TaskClaim[]>;
+
+  /**
+   * Lấy toàn bộ lịch sử lượt nhận việc của một Worker (mới nhất trước)
+   */
+  findByWorkerId(workerId: string): Promise<TaskClaim[]>;
 
   /**
    * Tìm lượt claim đang IN_PROGRESS và còn hiệu lực (chưa hết hạn) của worker trên task

@@ -12,7 +12,8 @@ describe('Interface Layer: Static Web Routes (T002-PUI & REQ-PUI-021)', () => {
   beforeEach(async () => {
     // Tạo thư mục public giả lập phục vụ test
     tempPublicDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobzz-public-test-'));
-    fs.writeFileSync(path.join(tempPublicDir, 'index.html'), '<html><body><h1>Jobzz Admin</h1></body></html>');
+    fs.writeFileSync(path.join(tempPublicDir, 'index.html'), '<html><body><h1>Jobzz Marketplace</h1></body></html>');
+    fs.writeFileSync(path.join(tempPublicDir, 'admin.html'), '<html><body><h1>Jobzz Admin</h1></body></html>');
 
     const cssDir = path.join(tempPublicDir, 'css');
     fs.mkdirSync(cssDir);
@@ -37,10 +38,10 @@ describe('Interface Layer: Static Web Routes (T002-PUI & REQ-PUI-021)', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('text/html');
-    expect(res.payload).toContain('Jobzz Admin');
+    expect(res.payload).toContain('Jobzz Marketplace');
   });
 
-  it('GET /admin trả về index.html phục vụ quản trị', async () => {
+  it('GET /admin trả về admin.html phục vụ quản trị riêng', async () => {
     const res = await app.inject({
       method: 'GET',
       url: '/admin',

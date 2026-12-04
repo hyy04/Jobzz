@@ -30,6 +30,7 @@ export class AdminSubmissionController {
 
     const result = await this.listSubmittedClaimsUseCase.execute({
       taskId: query.task_id,
+      status: query.status,
       page: query.page,
       limit: query.limit,
     });

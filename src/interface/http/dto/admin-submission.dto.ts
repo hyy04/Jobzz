@@ -7,6 +7,11 @@ import { z } from 'zod';
 
 export const listSubmissionsQuerySchema = z.object({
   task_id: z.string().optional(),
+  status: z
+    .enum(['SUBMITTED', 'APPROVED', 'REJECTED', 'ALL'])
+    .optional()
+    .or(z.literal(''))
+    .transform((val) => (val === '' ? undefined : val)),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(10),
 });

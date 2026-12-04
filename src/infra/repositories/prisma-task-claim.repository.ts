@@ -68,6 +68,14 @@ export class PrismaTaskClaimRepository implements TaskClaimRepositoryPort {
     return list.map((item: any) => this.mapToDomain(item));
   }
 
+  public async findByWorkerId(workerId: string): Promise<TaskClaim[]> {
+    const list = await (this.prisma as any).taskClaim.findMany({
+      where: { worker_id: workerId },
+      orderBy: { claimed_at: 'desc' },
+    });
+    return list.map((item: any) => this.mapToDomain(item));
+  }
+
   public async findActiveClaim(taskId: string, workerId: string, now: Date): Promise<TaskClaim | null> {
     const raw = await (this.prisma as any).taskClaim.findFirst({
       where: {
@@ -228,7 +236,17 @@ export class PrismaTaskClaimRepository implements TaskClaimRepositoryPort {
    * @ears .sdd/features/review-task-submission/SPEC.md#REQ-RTS-001..003
    */
   public async findSubmittedClaims(filter: SubmittedClaimsFilter): Promise<SubmittedClaimsResult> {
-    const where: any = { status: 'SUBMITTED' };
+    const where: any = {};
+    if (filter.status) {
+      if (filter.status === 'ALL') {
+        where.status = { in: ['SUBMITTED', 'APPROVED', 'REJECTED'] };
+      } else {
+        where.status = filter.status;
+      }
+    } else {
+      where.status = 'SUBMITTED';
+    }
+
     if (filter.taskId) {
       where.task_id = filter.taskId;
     }
@@ -238,9 +256,14 @@ export class PrismaTaskClaimRepository implements TaskClaimRepositoryPort {
     const limit = Math.max(1, filter.limit || 10);
     const skip = (page - 1) * limit;
 
+    const orderBy =
+      !filter.status || filter.status === 'SUBMITTED'
+        ? { submitted_at: 'asc' } // FIFO cho hàng đợi chờ duyệt
+        : { updated_at: 'desc' }; // Mới nhất lên đầu cho danh sách đã duyệt/đã từ chối
+
     const list = await (this.prisma as any).taskClaim.findMany({
       where,
-      orderBy: { submitted_at: 'asc' }, // FIFO
+      orderBy,
       skip,
       take: limit,
     });

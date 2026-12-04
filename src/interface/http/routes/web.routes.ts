@@ -42,14 +42,14 @@ export function registerWebRoutes(fastify: FastifyInstance, publicDirOverride?: 
     return reply.send(stream);
   };
 
-  // 1. Phục vụ trang chủ và trang admin (/ và /admin)
-  const serveIndex = async (_request: FastifyRequest, reply: FastifyReply) => {
-    const indexPath = path.join(publicDir, 'index.html');
-    return serveFile(indexPath, reply);
-  };
+  // 1. Phục vụ tách biệt trang chủ (/) cho Guest/Worker và cổng quản trị (/admin) cho Admin (REQ-AUTH-020, REQ-AUTH-023)
+  fastify.get('/', async (_request: FastifyRequest, reply: FastifyReply) => {
+    return serveFile(path.join(publicDir, 'index.html'), reply);
+  });
 
-  fastify.get('/', serveIndex);
-  fastify.get('/admin', serveIndex);
+  fastify.get('/admin', async (_request: FastifyRequest, reply: FastifyReply) => {
+    return serveFile(path.join(publicDir, 'admin.html'), reply);
+  });
 
   // 2. Phục vụ tài nguyên tĩnh (/public/* hoặc /*)
   fastify.get('/public/*', async (request: FastifyRequest<{ Params: { '*': string } }>, reply: FastifyReply) => {

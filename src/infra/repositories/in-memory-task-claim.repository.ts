@@ -87,6 +87,17 @@ export class InMemoryTaskClaimRepository implements TaskClaimRepositoryPort {
     return results;
   }
 
+  public async findByWorkerId(workerId: string): Promise<TaskClaim[]> {
+    const results: TaskClaim[] = [];
+    for (const claim of this.claims.values()) {
+      if (claim.workerId === workerId) {
+        results.push(claim);
+      }
+    }
+    results.sort((a, b) => b.claimedAt.getTime() - a.claimedAt.getTime());
+    return results;
+  }
+
   public async findActiveClaim(taskId: string, workerId: string, now: Date): Promise<TaskClaim | null> {
     for (const claim of this.claims.values()) {
       if (
@@ -138,18 +149,29 @@ export class InMemoryTaskClaimRepository implements TaskClaimRepositoryPort {
   public async findSubmittedClaims(filter: SubmittedClaimsFilter): Promise<SubmittedClaimsResult> {
     const list: TaskClaim[] = [];
     for (const claim of this.claims.values()) {
-      if (claim.status.isSubmitted()) {
+      const statusMatch = filter.status
+        ? filter.status === 'ALL'
+          ? claim.status.isSubmitted() || claim.status.isApproved() || claim.status.isRejected()
+          : claim.status.getValue() === filter.status
+        : claim.status.isSubmitted();
+
+      if (statusMatch) {
         if (!filter.taskId || claim.taskId === filter.taskId) {
           list.push(claim);
         }
       }
     }
 
-    // Sắp xếp FIFO theo submitted_at ASC (cũ nhất trước)
+    // Sắp xếp: nếu là SUBMITTED thì FIFO theo submitted_at ASC, ngược lại sắp xếp theo thời gian mới nhất (DESC)
     list.sort((a, b) => {
-      const timeA = a.submittedAt ? a.submittedAt.getTime() : 0;
-      const timeB = b.submittedAt ? b.submittedAt.getTime() : 0;
-      return timeA - timeB;
+      const timeA = (a.reviewedAt || a.submittedAt || a.createdAt).getTime();
+      const timeB = (b.reviewedAt || b.submittedAt || b.createdAt).getTime();
+      if (!filter.status || filter.status === 'SUBMITTED') {
+        const subA = a.submittedAt ? a.submittedAt.getTime() : 0;
+        const subB = b.submittedAt ? b.submittedAt.getTime() : 0;
+        return subA - subB;
+      }
+      return timeB - timeA;
     });
 
     const total = list.length;

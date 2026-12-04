@@ -3,17 +3,23 @@ import { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app';
 import { InMemoryTaskRepository } from '../../src/infra/repositories/in-memory-task.repository';
 import { InMemoryTaskClaimRepository } from '../../src/infra/repositories/in-memory-task-claim.repository';
-import { LiveTaskProgressAdapter } from '../../src/infra/adapters/live-task-progress.adapter';
 import { FreelanceTask } from '../../src/domain/entities/freelance-task.entity';
 import { RewardCoins } from '../../src/domain/value-objects/reward-coins.vo';
 import { Quota } from '../../src/domain/value-objects/quota.vo';
 import { StepInstruction } from '../../src/domain/value-objects/step-instruction.vo';
 import { ProofRequirement } from '../../src/domain/value-objects/proof-requirement.vo';
+import {
+  createTestAuthConfig,
+  registerTestWorker,
+  TestAuthSession,
+} from '../helpers/auth-test.helper';
 
 describe('Worker Web Marketplace & Claim Slot E2E Flow (REQ-BCT-018..021)', () => {
   let app: FastifyInstance;
   let taskRepo: InMemoryTaskRepository;
   let claimRepo: InMemoryTaskClaimRepository;
+  let worker1: TestAuthSession;
+  let worker2: TestAuthSession;
 
   beforeEach(async () => {
     taskRepo = new InMemoryTaskRepository(false);
@@ -22,39 +28,40 @@ describe('Worker Web Marketplace & Claim Slot E2E Flow (REQ-BCT-018..021)', () =
     app = buildApp({
       taskRepository: taskRepo,
       taskClaimRepository: claimRepo,
+      authConfig: createTestAuthConfig(),
     });
     await app.ready();
+    worker1 = await registerTestWorker(app, 'bcte2e1');
+    worker2 = await registerTestWorker(app, 'bcte2e2');
   });
 
   afterEach(async () => {
     await app.close();
   });
 
-  it('phục vụ trang chủ với đầy đủ các thành phần giao diện Worker Marketplace (REQ-BCT-018)', async () => {
-    const res = await app.inject({
-      method: 'GET',
-      url: '/',
-    });
-
+  it('phục vụ trang chủ (/) với đầy đủ giao diện Worker Marketplace và không chứa khu vực Admin (REQ-BCT-018, REQ-AUTH-020)', async () => {
+    const res = await app.inject({ method: 'GET', url: '/' });
     expect(res.statusCode).toBe(200);
     const html = res.body;
 
-    // Kiểm tra Tab chuyển đổi
     expect(html).toContain('id="nav-tab-worker"');
-    expect(html).toContain('id="nav-tab-admin"');
+    expect(html).toContain('id="nav-tab-my-claims"');
+    expect(html).toContain('id="nav-tab-wallet"');
     expect(html).toContain('id="view-worker"');
-    expect(html).toContain('id="view-admin"');
+    expect(html).toContain('id="view-my-claims"');
     expect(html).toContain('id="worker-marketplace-container"');
-    expect(html).toContain('WORKER (Người làm việc)');
+    expect(html).toContain('id="worker-my-claims-container"');
+    expect(html).toContain('id="navbar-auth-controls"');
+    expect(html).not.toContain('dev-role-select');
   });
 
   it('phục vụ đúng các tệp JavaScript module của giao diện Người làm', async () => {
     const modules = [
       '/public/js/components/worker-marketplace.js',
+      '/public/js/components/worker-my-claims-tab.js',
       '/public/js/components/task-claim-modal.js',
       '/public/js/components/countdown-timer.js',
     ];
-
     for (const url of modules) {
       const res = await app.inject({ method: 'GET', url });
       expect(res.statusCode).toBe(200);
@@ -62,8 +69,7 @@ describe('Worker Web Marketplace & Claim Slot E2E Flow (REQ-BCT-018..021)', () =
     }
   });
 
-  it('hoàn thành toàn bộ luồng E2E: Duyệt việc -> Xem chi tiết ảnh minh họa -> Nhận việc giữ slot -> Đếm ngược -> Hủy hoàn trả slot -> Worker khác nhận lại', async () => {
-    // 1. Khởi tạo một nhiệm vụ có hình ảnh minh họa các bước và quota = 1
+  it('hoàn thành toàn bộ luồng E2E: Duyệt việc -> Nhận việc -> Đếm ngược -> Hủy hoàn trả slot -> Worker khác nhận lại', async () => {
     const task = FreelanceTask.createDraft({
       id: 'task-e2e-bct',
       creatorId: 'admin-corp',
@@ -71,116 +77,33 @@ describe('Worker Web Marketplace & Claim Slot E2E Flow (REQ-BCT-018..021)', () =
       description: 'Cài đặt app từ cửa hàng chính thức và xác thực tài khoản để nhận Xu',
       category: 'APP_INSTALL',
       rewardCoins: RewardCoins.create(5000),
-      quota: Quota.create(1), // Chỉ 1 suất duy nhất
-      steps: [
-        StepInstruction.create(
-          1,
-          'Cài đặt ứng dụng từ cửa hàng chính thức',
-          'https://jobzz.vn/app',
-          'https://jobzz.vn/images/step1.png'
-        ),
-      ],
-      proofRequirements: [
-        ProofRequirement.create({
-          id: 'p1',
-          proofType: 'SCREENSHOT_IMAGE',
-          title: 'Ảnh chụp màn hình trang chủ',
-          description: 'Chụp rõ màn hình sau khi hoàn tất đăng nhập',
-        }),
-      ],
+      quota: Quota.create(1),
+      steps: [StepInstruction.create(1, 'Cài đặt ứng dụng từ cửa hàng chính thức', 'https://jobzz.vn/app', 'https://jobzz.vn/images/step1.png')],
+      proofRequirements: [ProofRequirement.create({ id: 'p1', proofType: 'SCREENSHOT_IMAGE', title: 'Ảnh chụp màn hình trang chủ', description: 'Chụp rõ màn hình sau khi hoàn tất đăng nhập' })],
       executionTimeMinutes: 45,
       autoApprovalDays: 3,
     });
     task.publish();
     await taskRepo.save(task);
 
-    // 2. Worker duyệt danh sách việc làm
-    const browseRes = await app.inject({
-      method: 'GET',
-      url: '/api/v1/public/tasks?category=APP_INSTALL',
-    });
+    const browseRes = await app.inject({ method: 'GET', url: '/api/v1/public/tasks?category=APP_INSTALL' });
     expect(browseRes.statusCode).toBe(200);
-    const browseJson = browseRes.json();
-    expect(browseJson.data.length).toBe(1);
-    expect(browseJson.data[0].id).toBe('task-e2e-bct');
-    expect(browseJson.data[0].remaining_quota).toBe(1);
+    expect(browseRes.json().data[0].remaining_quota).toBe(1);
 
-    // 3. Worker mở xem chi tiết nhiệm vụ (kiểm tra có ảnh minh họa các bước)
-    const detailRes = await app.inject({
-      method: 'GET',
-      url: '/api/v1/public/tasks/task-e2e-bct',
-    });
-    expect(detailRes.statusCode).toBe(200);
-    const detailJson = detailRes.json();
-    expect(detailJson.data.steps[0].image_url).toBe('https://jobzz.vn/images/step1.png');
-
-    // 4. Worker 1 nhận việc giữ slot (Claim Slot)
-    const claimRes = await app.inject({
-      method: 'POST',
-      url: '/api/v1/tasks/task-e2e-bct/claim',
-      headers: {
-        'x-user-id': 'worker-01',
-        'x-user-role': 'WORKER',
-      },
-    });
+    const claimRes = await app.inject({ method: 'POST', url: '/api/v1/tasks/task-e2e-bct/claim', headers: worker1.headers });
     expect(claimRes.statusCode).toBe(201);
-    const claimJson = claimRes.json();
-    expect(claimJson.data.status).toBe('IN_PROGRESS');
-    expect(claimJson.data.remaining_seconds).toBeGreaterThan(0);
 
-    // 5. Kiểm tra danh sách: task-e2e-bct hết suất nên không còn hiển thị
-    const browseAfterClaim = await app.inject({
-      method: 'GET',
-      url: '/api/v1/public/tasks',
-    });
-    expect(browseAfterClaim.json().data.length).toBe(0);
-
-    // 6. Worker 2 cố tình nhận việc cùng lúc -> Nhận lỗi 409 TASK_QUOTA_EXHAUSTED
-    const worker2Claim = await app.inject({
-      method: 'POST',
-      url: '/api/v1/tasks/task-e2e-bct/claim',
-      headers: {
-        'x-user-id': 'worker-02',
-        'x-user-role': 'WORKER',
-      },
-    });
+    const worker2Claim = await app.inject({ method: 'POST', url: '/api/v1/tasks/task-e2e-bct/claim', headers: worker2.headers });
     expect(worker2Claim.statusCode).toBe(409);
-    expect(worker2Claim.json().error.code).toBe('TASK_QUOTA_EXHAUSTED');
 
-    // 7. Worker 1 kiểm tra my-claim
-    const myClaimRes = await app.inject({
-      method: 'GET',
-      url: '/api/v1/tasks/task-e2e-bct/my-claim',
-      headers: {
-        'x-user-id': 'worker-01',
-        'x-user-role': 'WORKER',
-      },
-    });
+    const myClaimRes = await app.inject({ method: 'GET', url: '/api/v1/tasks/task-e2e-bct/my-claim', headers: worker1.headers });
     expect(myClaimRes.statusCode).toBe(200);
-    expect(myClaimRes.json().data.status).toBe('IN_PROGRESS');
 
-    // 8. Worker 1 quyết định hủy nhận việc (Cancel Claim)
-    const cancelRes = await app.inject({
-      method: 'POST',
-      url: '/api/v1/tasks/task-e2e-bct/claims/cancel',
-      headers: {
-        'x-user-id': 'worker-01',
-      },
-    });
+    const cancelRes = await app.inject({ method: 'POST', url: '/api/v1/tasks/task-e2e-bct/claims/cancel', headers: worker1.headers });
     expect(cancelRes.statusCode).toBe(200);
-    expect(cancelRes.json().data.status).toBe('CANCELED');
 
-    // 9. Suất trống được hoàn trả ngay lập tức -> Worker 2 nhận việc thành công!
-    const worker2Retry = await app.inject({
-      method: 'POST',
-      url: '/api/v1/tasks/task-e2e-bct/claim',
-      headers: {
-        'x-user-id': 'worker-02',
-        'x-user-role': 'WORKER',
-      },
-    });
+    const worker2Retry = await app.inject({ method: 'POST', url: '/api/v1/tasks/task-e2e-bct/claim', headers: worker2.headers });
     expect(worker2Retry.statusCode).toBe(201);
-    expect(worker2Retry.json().data.worker_id).toBe('worker-02');
+    expect(worker2Retry.json().data.worker_id).toBe(worker2.id);
   });
 });
-

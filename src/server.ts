@@ -1,26 +1,51 @@
 import { buildApp } from './app';
+import { loadAuthConfig, loadLocalEnvFile } from './infra/config/auth-config';
 import { InMemoryTaskClaimRepository } from './infra/repositories/in-memory-task-claim.repository';
+import { InMemoryWalletRepository } from './infra/repositories/in-memory-wallet.repository';
+import { InMemoryWithdrawalRequestRepository } from './infra/repositories/in-memory-withdrawal-request.repository';
+import { maskEmail } from './shared/utils/pii-masker';
+
+// Nạp biến môi trường cục bộ từ .env (nếu có) trước khi đọc cấu hình (0 dependency)
+loadLocalEnvFile();
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const HOST = process.env.HOST || '0.0.0.0';
 
 async function startServer() {
+  const authConfig = loadAuthConfig();
   const usePrisma = Boolean(process.env.DATABASE_URL);
-  // Khi chạy local in-memory, khởi tạo sẵn bài nộp mẫu để Admin có thể thử nghiệm tính năng Duyệt bài ngay lập tức
-  const claimRepo = usePrisma ? undefined : new InMemoryTaskClaimRepository(true);
+  const claimRepo = usePrisma ? undefined : new InMemoryTaskClaimRepository(false);
+
+  let walletRepo: InMemoryWalletRepository | undefined;
+  let withdrawalRepo: InMemoryWithdrawalRequestRepository | undefined;
+
+  if (!usePrisma) {
+    walletRepo = new InMemoryWalletRepository();
+    withdrawalRepo = new InMemoryWithdrawalRequestRepository(walletRepo);
+    walletRepo.setLockedBalanceProvider((wId) => withdrawalRepo!.getLockedBalance(wId));
+  }
+
   const app = buildApp({
     taskClaimRepository: claimRepo,
+    walletPort: walletRepo,
+    withdrawalRequestRepository: withdrawalRepo,
+    authConfig,
   });
-  const dbMode = process.env.DATABASE_URL ? 'PostgreSQL (Prisma)' : 'In-Memory (Demo Mode with Sample Tasks)';
+  const dbMode = usePrisma ? 'PostgreSQL (Prisma)' : 'In-Memory (Local Mode)';
 
   try {
     await app.listen({ port: PORT, host: HOST });
     console.log(`\n======================================================`);
     console.log(`🚀 Jobzz Bounty Platform Server running!`);
-    console.log(`📡 URL: http://localhost:${PORT}`);
-    console.log(`👑 Admin Dashboard: http://localhost:${PORT}/admin`);
-    console.log(`💾 Database Mode: ${dbMode}`);
-    console.log(`❤️  Health Check: http://localhost:${PORT}/health`);
+    console.log(`📡 Worker Marketplace: http://localhost:${PORT}/`);
+    console.log(`👑 Admin Portal:       http://localhost:${PORT}/admin`);
+    console.log(`💾 Database Mode:      ${dbMode}`);
+    if (authConfig.adminBootstrap) {
+      console.log(`🔐 Admin Bootstrapped: ${maskEmail(authConfig.adminBootstrap.email)}`);
+    } else {
+      console.log(`⚠️  Chưa cấu hình ADMIN_EMAIL/ADMIN_PASSWORD trong .env (xem .env.example để bật đăng nhập Admin).`);
+    }
+    console.log(`❤️  Health Check:       http://localhost:${PORT}/health`);
     console.log(`======================================================\n`);
   } catch (err) {
     console.error('Lỗi khởi động server:', err);
@@ -28,10 +53,4 @@ async function startServer() {
   }
 }
 
-// Chạy server khi được gọi trực tiếp
-if (require.main === module) {
-  startServer();
-}
-
-export { startServer };
-
+startServer();

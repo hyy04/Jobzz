@@ -56,6 +56,10 @@ export class ClaimStatus {
     return this.value === 'APPROVED';
   }
 
+  public isRejected(): boolean {
+    return this.value === 'REJECTED';
+  }
+
   public isCanceled(): boolean {
     return this.value === 'CANCELED';
   }

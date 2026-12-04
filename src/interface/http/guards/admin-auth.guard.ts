@@ -1,5 +1,5 @@
-import { FastifyRequest, FastifyReply } from 'fastify';
-import { UnauthorizedCreatorError } from '../../../shared/errors/task-errors';
+import { FastifyReply, FastifyRequest } from 'fastify';
+import { requireAdminSession, requireAuth } from './auth.guard';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -11,32 +11,24 @@ declare module 'fastify' {
 }
 
 /**
- * Trích xuất định danh và vai trò người dùng từ HTTP Headers
+ * Xác thực phiên người dùng thật (đã thay thế hoàn toàn cơ chế giả lập header cũ)
+ * @ears .sdd/features/user-auth/SPEC.md#REQ-AUTH-015
  */
-export async function authenticateUser(request: FastifyRequest, _reply: FastifyReply) {
-  const userId =
-    (request.headers['x-worker-id'] as string) ||
-    (request.headers['x-user-id'] as string) ||
-    (request.headers['x-admin-id'] as string) ||
-    'anonymous-user';
-
-  const userRole =
-    (request.headers['x-user-role'] as string)?.toUpperCase() || 'WORKER';
-
-  request.user = {
-    id: userId,
-    role: userRole,
-  };
+export async function authenticateUser(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<void> {
+  await requireAuth(request, reply);
 }
 
 /**
- * Guard bảo vệ endpoint dành riêng cho Quản trị viên (ADMIN)
+ * Guard bảo vệ endpoint dành riêng cho Quản trị viên (ADMIN) bằng phiên JWT/Cookie thật
+ * @ears .sdd/features/user-auth/SPEC.md#REQ-AUTH-016
+ * @ears .sdd/features/user-auth/SPEC.md#REQ-AUTH-017
  */
-export async function requireAdminAuth(request: FastifyRequest, _reply: FastifyReply) {
-  await authenticateUser(request, _reply);
-
-  if (request.user?.role !== 'ADMIN') {
-    throw new UnauthorizedCreatorError();
-  }
+export async function requireAdminAuth(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<void> {
+  await requireAdminSession(request, reply);
 }
-

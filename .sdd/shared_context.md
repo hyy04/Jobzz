@@ -72,4 +72,18 @@ Dùng một record cho từng contract đã fixed. Giữ placeholder khi chưa c
 - Unresolved decision: <none or decision owner>
 ```
 
-*(Chưa có shared contract cố định. `/sdd-tasks` hoặc `/sdd-sync` chỉ thêm record sau khi approved feature evidence xác định contract.)*
+### Contract: auth-principal-http-contract
+- Version: 1.0.0
+- Status: FROZEN
+- Producer: user-auth (`src/interface/http/guards/auth.guard.ts`, `src/interface/http/routes/auth.routes.ts`)
+- Consumers: `post-job`, `post-job-ui`, `browse-and-claim-task`, `submit-task-proof`, `review-task-submission`, `wallet-and-withdrawal`, Web UI (`/`, `/admin`), toàn bộ integration/E2E tests
+- Owner: `@lead-architect`
+- Shape and semantics:
+  - Credential transport: `HttpOnly; SameSite=Lax; Path=/` Cookie `jobzz_session` (`Secure` khi `NODE_ENV=production`) hoặc header `Authorization: Bearer <HS256 JWT>` (claims: `{ sub, role, jti, iat, exp }`).
+  - Principal injected vào request/usecase: `{ id: string, role: 'WORKER' | 'ADMIN' }`.
+  - Breaking change: Bỏ qua hoàn toàn mọi header giả lập `x-user-role`, `x-worker-id`, `x-user-id`, `x-admin-id`; thiếu phiên hợp lệ hoặc token đã logout (`jti` revoked) trả `401 AUTH_UNAUTHORIZED`; sai vai trò trả `403`.
+- Compatibility: migration required (đã đồng bộ toàn bộ guards, Web UI `ApiClient` và 35 test suites cũ)
+- Linked requirements/tasks: `REQ-AUTH-001..024`, `T004-AUTH`, `T005-AUTH`, `T006-AUTH`, `T007-AUTH`, `T008-AUTH`
+- Review and execution evidence: `.sdd/features/user-auth/TASKS.md` (`E-user-auth-all-A1`), `.sdd/reviews/post-code-user-auth.md` (`APPROVED`, Admin, `2026-12-04T12:40:17+07:00`)
+- Last sync: 2026-12-04 (`/sdd-sync` sau khi Post-Code Review được Admin duyệt `APPROVED`)
+- Unresolved decision: none

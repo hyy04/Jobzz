@@ -14,6 +14,7 @@ export class AdminSubmissionsTab {
     this.currentPage = 1;
     this.limit = 10;
     this.currentTaskId = '';
+    this.currentStatus = 'SUBMITTED';
     this.isLoading = false;
   }
 
@@ -41,13 +42,41 @@ export class AdminSubmissionsTab {
           </div>
 
           <!-- Controls Filter -->
-          <div class="flex items-center space-x-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <!-- Status Filter Tabs -->
+            <div class="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+              <button
+                class="filter-submission-status-btn px-3 py-1.5 text-xs font-bold rounded-lg transition ${this.currentStatus === 'SUBMITTED' ? 'bg-white text-brand-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}"
+                data-status="SUBMITTED"
+              >
+                ⏳ Chờ Duyệt
+              </button>
+              <button
+                class="filter-submission-status-btn px-3 py-1.5 text-xs font-bold rounded-lg transition ${this.currentStatus === 'REJECTED' ? 'bg-white text-brand-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}"
+                data-status="REJECTED"
+              >
+                ❌ Đã Từ Chối
+              </button>
+              <button
+                class="filter-submission-status-btn px-3 py-1.5 text-xs font-bold rounded-lg transition ${this.currentStatus === 'APPROVED' ? 'bg-white text-brand-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}"
+                data-status="APPROVED"
+              >
+                ✅ Đã Phê Duyệt
+              </button>
+              <button
+                class="filter-submission-status-btn px-3 py-1.5 text-xs font-bold rounded-lg transition ${this.currentStatus === 'ALL' ? 'bg-white text-brand-600 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}"
+                data-status="ALL"
+              >
+                📋 Tất Cả
+              </button>
+            </div>
+
             <div class="relative">
               <input
                 id="submissions-filter-task-id"
                 type="text"
                 placeholder="Lọc theo Task ID..."
-                class="text-xs px-3 py-2 pl-8 rounded-xl border border-slate-200 bg-slate-50 focus:outline-hidden focus:bg-white focus:border-brand-500 w-48 sm:w-56 transition"
+                class="text-xs px-3 py-2 pl-8 rounded-xl border border-slate-200 bg-slate-50 focus:outline-hidden focus:bg-white focus:border-brand-500 w-44 sm:w-52 transition"
               />
               <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
             </div>
@@ -100,6 +129,24 @@ export class AdminSubmissionsTab {
       </div>
     `;
 
+    // Gắn sự kiện chuyển tab trạng thái
+    const filterBtns = this.container.querySelectorAll('.filter-submission-status-btn');
+    filterBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.currentStatus = btn.getAttribute('data-status') || 'SUBMITTED';
+        this.currentPage = 1;
+
+        filterBtns.forEach((b) => {
+          b.classList.remove('bg-white', 'text-brand-600', 'shadow-2xs');
+          b.classList.add('text-slate-600');
+        });
+        btn.classList.add('bg-white', 'text-brand-600', 'shadow-2xs');
+        btn.classList.remove('text-slate-600');
+
+        this.loadSubmissions();
+      });
+    });
+
     // Gắn sự kiện điều khiển
     document.getElementById('btn-refresh-submissions')?.addEventListener('click', () => {
       this.loadSubmissions();
@@ -140,24 +187,42 @@ export class AdminSubmissionsTab {
         page: this.currentPage,
         limit: this.limit,
         task_id: this.currentTaskId,
+        status: this.currentStatus,
       });
 
       const items = res.data || [];
       const pagination = res.pagination || { total: 0, total_pages: 1 };
 
       if (badgeCount) {
-        badgeCount.textContent = `${pagination.total} bài chờ duyệt`;
+        let statusLabel = 'bài chờ duyệt';
+        if (this.currentStatus === 'REJECTED') statusLabel = 'bài đã từ chối';
+        else if (this.currentStatus === 'APPROVED') statusLabel = 'bài đã duyệt';
+        else if (this.currentStatus === 'ALL') statusLabel = 'bài nộp';
+        badgeCount.textContent = `${pagination.total} ${statusLabel}`;
       }
 
       if (items.length === 0) {
+        let emptyMessage = 'Không có bài nộp nào cần duyệt!';
+        let emptyDesc = 'Tất cả bài nộp bằng chứng của Worker đã được xử lý hoặc chưa có ai nộp mới.';
+        if (this.currentStatus === 'REJECTED') {
+          emptyMessage = 'Không có bài nộp nào bị từ chối!';
+          emptyDesc = 'Chưa có bài nộp nào bị Admin từ chối trong danh mục này.';
+        } else if (this.currentStatus === 'APPROVED') {
+          emptyMessage = 'Chưa có bài nộp nào được phê duyệt!';
+          emptyDesc = 'Các bài nộp được duyệt thành công sẽ xuất hiện ở đây.';
+        } else if (this.currentStatus === 'ALL') {
+          emptyMessage = 'Chưa có bài nộp nào trong hệ thống!';
+          emptyDesc = 'Không tìm thấy dữ liệu bài nộp phù hợp với tiêu chí lọc.';
+        }
+
         if (tbody) {
           tbody.innerHTML = `
             <tr>
               <td colspan="7" class="py-12 text-center text-slate-400">
                 <div class="max-w-xs mx-auto space-y-2">
-                  <span class="text-3xl block">🎉</span>
-                  <p class="font-bold text-slate-700">Không có bài nộp nào cần duyệt!</p>
-                  <p class="text-[11px] text-slate-400">Tất cả bài nộp bằng chứng của Worker đã được xử lý hoặc chưa có ai nộp mới.</p>
+                  <span class="text-3xl block">📋</span>
+                  <p class="font-bold text-slate-700">${emptyMessage}</p>
+                  <p class="text-[11px] text-slate-400">${emptyDesc}</p>
                 </div>
               </td>
             </tr>
@@ -174,11 +239,54 @@ export class AdminSubmissionsTab {
               const rewardFormatted = formatNumber(item.reward_coins);
               const submittedFormatted = new Date(item.submitted_at).toLocaleString('vi-VN');
 
+              let statusBadge = '';
+              let actionBtn = '';
+              let rejectionReasonHtml = '';
+
+              if (item.status === 'REJECTED') {
+                statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Đã từ chối</span>';
+                actionBtn = `
+                  <button
+                    class="btn-review-submission px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg shadow-2xs transition cursor-pointer flex items-center space-x-1 ml-auto"
+                    data-claim-id="${safeClaimId}"
+                  >
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                    <span>Xem lại lý do</span>
+                  </button>
+                `;
+                if (item.rejection_reason) {
+                  rejectionReasonHtml = `<div class="text-[11px] text-rose-600 font-semibold truncate max-w-xs mt-1" title="${escapeHtml(item.rejection_reason)}">Lý do: ${escapeHtml(item.rejection_reason)}</div>`;
+                }
+              } else if (item.status === 'APPROVED') {
+                statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Đã duyệt</span>';
+                actionBtn = `
+                  <button
+                    class="btn-review-submission px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg shadow-2xs transition cursor-pointer flex items-center space-x-1 ml-auto"
+                    data-claim-id="${safeClaimId}"
+                  >
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                    <span>Xem chi tiết</span>
+                  </button>
+                `;
+              } else {
+                statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Chờ duyệt</span>';
+                actionBtn = `
+                  <button
+                    class="btn-review-submission px-3 py-1.5 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-lg shadow-2xs transition cursor-pointer flex items-center space-x-1 ml-auto"
+                    data-claim-id="${safeClaimId}"
+                  >
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                    <span>Xem & Duyệt</span>
+                  </button>
+                `;
+              }
+
               return `
                 <tr class="hover:bg-slate-50/80 transition">
                   <td class="py-3 px-4">
                     <div class="font-bold text-slate-800 truncate max-w-xs" title="${safeTaskTitle}">${safeTaskTitle}</div>
                     <div class="text-[11px] font-mono text-slate-400 truncate max-w-xs">Task: #${safeTaskId.slice(0, 8)} | Claim: #${safeClaimId.slice(0, 8)}</div>
+                    ${rejectionReasonHtml}
                   </td>
                   <td class="py-3 px-4 font-mono font-semibold text-slate-700">
                     ${safeWorkerId}
@@ -195,18 +303,10 @@ export class AdminSubmissionsTab {
                     ${submittedFormatted}
                   </td>
                   <td class="py-3 px-4 text-center">
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                      Chờ duyệt
-                    </span>
+                    ${statusBadge}
                   </td>
                   <td class="py-3 px-4 text-right">
-                    <button
-                      class="btn-review-submission px-3 py-1.5 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-lg shadow-2xs transition cursor-pointer flex items-center space-x-1 ml-auto"
-                      data-claim-id="${safeClaimId}"
-                    >
-                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
-                      <span>Xem & Duyệt</span>
-                    </button>
+                    ${actionBtn}
                   </td>
                 </tr>
               `;

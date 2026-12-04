@@ -161,5 +161,18 @@ export class PrismaWalletRepository implements WalletPort {
       return { wallet, transaction };
     });
   }
+
+  public async getLockedBalance(workerId: string): Promise<number> {
+    const result = await (this.prisma as any).withdrawalRequest.aggregate({
+      where: {
+        worker_id: workerId,
+        status: 'PENDING_PAYOUT',
+      },
+      _sum: {
+        amount_coins: true,
+      },
+    });
+    return result?._sum?.amount_coins || 0;
+  }
 }
 

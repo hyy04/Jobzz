@@ -16,5 +16,8 @@ export function registerClaimRoutes(fastify: FastifyInstance, controller: TaskCl
 
   // 3. Lấy thông tin lượt giữ slot hiện tại của Worker
   fastify.get('/api/v1/tasks/:id/my-claim', { preHandler: [authenticateUser] }, controller.getMyClaim);
+
+  // 4. Lấy danh sách toàn bộ việc đã nhận của Worker (kèm lọc trạng thái & thống kê)
+  fastify.get('/api/v1/worker/claims', { preHandler: [requireWorkerAuth] }, controller.listMyClaims);
 }
 

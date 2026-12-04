@@ -1,158 +1,128 @@
-import { initNavbar, onRoleChange, getCurrentRole } from './components/navbar.js';
-import { initTaskForm } from './components/task-form.js';
-import { initTaskTable, updateTaskTable } from './components/task-table.js';
-import { renderDashboardStats } from './components/dashboard-stats.js';
+import { initNavbar } from './components/navbar.js';
+import { openAuthModal } from './components/auth-modal.js';
 import { WorkerMarketplace } from './components/worker-marketplace.js';
-import { AdminSubmissionsTab } from './components/admin-submissions-tab.js';
-import { ApiClient } from './api.js';
+import { WorkerMyClaimsTab } from './components/worker-my-claims-tab.js';
+import { WorkerWalletTab } from './components/worker-wallet-tab.js';
 import { showToast } from './components/toast-modal.js';
+import {
+  isWorker,
+  isAdmin,
+  onAuthChange,
+  onSessionExpired,
+  refreshCurrentUser,
+} from './auth-state.js';
 
 let marketplace = null;
-let submissionsTab = null;
-let currentTab = 'admin';
+let myClaimsTab = null;
+let walletTab = null;
+let currentTab = 'worker';
 
 /**
- * Tải dữ liệu trang Quản trị Admin
- */
-async function loadAdminData() {
-  try {
-    const res = await ApiClient.getTasks();
-    const tasks = res.data || [];
-
-    // Cập nhật thống kê Dashboard
-    renderDashboardStats(tasks);
-
-    // Cập nhật Bảng quản trị nhiệm vụ
-    updateTaskTable(tasks);
-  } catch (err) {
-    if (err.status === 403) {
-      showToast('Bạn đang ở vai trò WORKER. Vui lòng chuyển sang ADMIN trên Navbar để quản trị task!', 'warning', 4000);
-      renderDashboardStats([]);
-      updateTaskTable([]);
-    } else {
-      showToast(err.message || 'Không thể tải danh sách nhiệm vụ. Vui lòng kiểm tra server!', 'error');
-    }
-  }
-}
-
-/**
- * Chuyển đổi giữa Tab Người làm (Worker), Quản trị Task (Admin) và Duyệt bài nộp (Submissions)
- * @ears .sdd/features/browse-and-claim-task/SPEC.md#REQ-BCT-018
- * @ears .sdd/features/review-task-submission/SPEC.md#REQ-RTS-019
+ * Chuyển đổi giữa tab Tìm Việc Làm, Việc Đã Nhận và Ví & Rút Tiền
  */
 export function switchTab(tab) {
-  currentTab = tab;
+  if (tab === 'wallet' || tab === 'my-claims') {
+    if (!isWorker()) {
+      if (isAdmin()) {
+        showToast('Tài khoản Quản trị viên không sử dụng mục dành cho Worker. Vui lòng vào /admin.', 'warning');
+        return;
+      }
+      const msg =
+        tab === 'wallet'
+          ? 'Vui lòng đăng nhập hoặc đăng ký tài khoản Worker để truy cập Ví & Rút Tiền.'
+          : 'Vui lòng đăng nhập hoặc đăng ký tài khoản Worker để xem danh sách Việc Đã Nhận.';
+      openAuthModal('login', () => switchTab(tab), msg);
+      return;
+    }
+  }
+
+  currentTab = tab === 'wallet' || tab === 'my-claims' ? tab : 'worker';
   const workerView = document.getElementById('view-worker');
-  const adminView = document.getElementById('view-admin');
-  const submissionsView = document.getElementById('view-submissions');
-
+  const myClaimsView = document.getElementById('view-my-claims');
+  const walletView = document.getElementById('view-wallet');
   const tabWorkerBtn = document.getElementById('nav-tab-worker');
-  const tabAdminBtn = document.getElementById('nav-tab-admin');
-  const tabSubmissionsBtn = document.getElementById('nav-tab-submissions');
+  const tabMyClaimsBtn = document.getElementById('nav-tab-my-claims');
+  const tabWalletBtn = document.getElementById('nav-tab-wallet');
 
-  // Reset classes cho các nút tab
-  [tabWorkerBtn, tabAdminBtn, tabSubmissionsBtn].forEach((btn) => {
+  [tabWorkerBtn, tabMyClaimsBtn, tabWalletBtn].forEach((btn) => {
     btn?.classList.remove('bg-white', 'text-brand-600', 'shadow-2xs');
     btn?.classList.add('text-slate-600');
   });
+  [workerView, myClaimsView, walletView].forEach((v) => v?.classList.add('hidden'));
 
-  // Ẩn toàn bộ views
-  workerView?.classList.add('hidden');
-  adminView?.classList.add('hidden');
-  submissionsView?.classList.add('hidden');
-
-  if (tab === 'worker') {
+  if (currentTab === 'wallet') {
+    window.location.hash = '#wallet';
+    walletView?.classList.remove('hidden');
+    tabWalletBtn?.classList.add('bg-white', 'text-brand-600', 'shadow-2xs');
+    tabWalletBtn?.classList.remove('text-slate-600');
+    walletTab?.loadData();
+  } else if (currentTab === 'my-claims') {
+    window.location.hash = '#my-claims';
+    myClaimsView?.classList.remove('hidden');
+    tabMyClaimsBtn?.classList.add('bg-white', 'text-brand-600', 'shadow-2xs');
+    tabMyClaimsBtn?.classList.remove('text-slate-600');
+    myClaimsTab?.loadData();
+  } else {
     window.location.hash = '#worker';
     workerView?.classList.remove('hidden');
     tabWorkerBtn?.classList.add('bg-white', 'text-brand-600', 'shadow-2xs');
     tabWorkerBtn?.classList.remove('text-slate-600');
-    if (marketplace) marketplace.loadTasks();
-  } else if (tab === 'submissions') {
-    window.location.hash = '#submissions';
-    submissionsView?.classList.remove('hidden');
-    tabSubmissionsBtn?.classList.add('bg-white', 'text-brand-600', 'shadow-2xs');
-    tabSubmissionsBtn?.classList.remove('text-slate-600');
-    if (submissionsTab) submissionsTab.loadSubmissions();
-  } else {
-    window.location.hash = '#admin';
-    adminView?.classList.remove('hidden');
-    tabAdminBtn?.classList.add('bg-white', 'text-brand-600', 'shadow-2xs');
-    tabAdminBtn?.classList.remove('text-slate-600');
-    loadAdminData();
+    marketplace?.loadTasks();
   }
 }
 
-// Khởi chạy khi DOM sẵn sàng
 document.addEventListener('DOMContentLoaded', async () => {
-  // 1. Khởi tạo Navbar & Dev Role Switcher
-  initNavbar();
+  await refreshCurrentUser();
 
-  // 2. Khởi tạo Worker Marketplace
+  initNavbar(() => {
+    if (currentTab === 'wallet' || currentTab === 'my-claims') {
+      switchTab('worker');
+    } else {
+      marketplace?.loadTasks();
+    }
+  });
+
   marketplace = new WorkerMarketplace('worker-marketplace-container');
   marketplace.init();
 
-  // 3. Khởi tạo Admin Submissions Tab
-  submissionsTab = new AdminSubmissionsTab('admin-submissions-container');
-  submissionsTab.init();
+  myClaimsTab = new WorkerMyClaimsTab('worker-my-claims-container');
+  walletTab = new WorkerWalletTab('worker-wallet-container');
 
-  // 4. Tab navigation listeners
   document.getElementById('nav-tab-worker')?.addEventListener('click', () => switchTab('worker'));
-  document.getElementById('nav-tab-admin')?.addEventListener('click', () => switchTab('admin'));
-  document.getElementById('nav-tab-submissions')?.addEventListener('click', () => switchTab('submissions'));
+  document.getElementById('nav-tab-my-claims')?.addEventListener('click', () => switchTab('my-claims'));
+  document.getElementById('nav-tab-wallet')?.addEventListener('click', () => switchTab('wallet'));
 
   window.addEventListener('hashchange', () => {
-    const hash = window.location.hash;
-    if (hash === '#worker') switchTab('worker');
-    else if (hash === '#submissions') switchTab('submissions');
-    else if (hash === '#admin') switchTab('admin');
+    if (window.location.hash === '#wallet') switchTab('wallet');
+    else if (window.location.hash === '#my-claims') switchTab('my-claims');
+    else switchTab('worker');
   });
 
-  onRoleChange(async (role) => {
-    showToast(`Đã đổi vai trò kiểm thử sang [${role}].`, 'info', 2000);
-    if (role === 'WORKER') {
+  onAuthChange((user) => {
+    if (!user && (currentTab === 'wallet' || currentTab === 'my-claims')) {
       switchTab('worker');
-    } else if (role === 'ADMIN') {
-      if (currentTab === 'worker') switchTab('admin');
-      else if (currentTab === 'submissions') submissionsTab.loadSubmissions();
-      else loadAdminData();
-    } else {
-      if (currentTab === 'worker') marketplace.loadTasks();
-      else if (currentTab === 'submissions') submissionsTab.loadSubmissions();
-      else loadAdminData();
+    } else if (user && currentTab === 'worker') {
+      marketplace?.loadTasks();
     }
   });
 
-  // 5. Khởi tạo Task Table cho Admin
-  initTaskTable(async () => {
-    await loadAdminData();
+  onSessionExpired(() => {
+    showToast('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại!', 'warning');
+    openAuthModal('login');
   });
 
-  // 6. Khởi tạo Task Form cho Admin
-  initTaskForm(async (_createdTask) => {
-    await loadAdminData();
-    document.getElementById('task-search-input')?.scrollIntoView({ behavior: 'smooth' });
-  });
-
-  // 7. Nút làm mới toàn trang
   document.getElementById('btn-refresh-all')?.addEventListener('click', async () => {
     showToast('Đang làm mới dữ liệu...', 'info', 1500);
-    if (currentTab === 'worker') {
-      await marketplace.loadTasks();
-    } else if (currentTab === 'submissions') {
-      await submissionsTab.loadSubmissions();
-    } else {
-      await loadAdminData();
-    }
+    if (currentTab === 'wallet') await walletTab.loadData();
+    else if (currentTab === 'my-claims') await myClaimsTab.loadData();
+    else await marketplace.loadTasks();
   });
 
-  // 8. Xác định tab ban đầu theo URL hash hoặc vai trò
-  const initialHash = window.location.hash;
-  const initialRole = getCurrentRole();
-  if (initialHash === '#worker' || initialRole === 'WORKER') {
-    switchTab('worker');
-  } else if (initialHash === '#submissions') {
-    switchTab('submissions');
+  if (window.location.hash === '#wallet' && isWorker()) {
+    switchTab('wallet');
+  } else if (window.location.hash === '#my-claims' && isWorker()) {
+    switchTab('my-claims');
   } else {
-    switchTab('admin');
+    switchTab('worker');
   }
 });

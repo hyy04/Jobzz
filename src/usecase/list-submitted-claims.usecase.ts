@@ -3,6 +3,7 @@ import { TaskRepositoryPort } from './ports/task-repository.port';
 
 export interface ListSubmittedClaimsInput {
   taskId?: string;
+  status?: string;
   page?: number;
   limit?: number;
 }
@@ -16,6 +17,9 @@ export interface SubmissionListItemDTO {
   submitted_at: string;
   proofs_count: number;
   status: string;
+  rejection_reason?: string | null;
+  reviewer_id?: string | null;
+  reviewed_at?: string | null;
 }
 
 export interface ListSubmittedClaimsOutput {
@@ -44,6 +48,7 @@ export class ListSubmittedClaimsUseCase {
 
     const { claims, total } = await this.claimRepository.findSubmittedClaims({
       taskId: input.taskId,
+      status: input.status,
       page,
       limit,
     });
@@ -80,6 +85,9 @@ export class ListSubmittedClaimsUseCase {
         submitted_at: claim.submittedAt ? claim.submittedAt.toISOString() : claim.createdAt.toISOString(),
         proofs_count: claim.submittedProofs.length,
         status: claim.status.getValue(),
+        rejection_reason: claim.rejectionReason,
+        reviewer_id: claim.reviewerId,
+        reviewed_at: claim.reviewedAt ? claim.reviewedAt.toISOString() : null,
       });
     }
 

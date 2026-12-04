@@ -10,6 +10,18 @@ export class InMemoryWalletRepository implements WalletPort {
   private wallets = new Map<string, WorkerWallet>();
   private transactions: WalletTransaction[] = [];
   private walletLocks = new Map<string, Promise<void>>();
+  private lockedBalanceProvider?: (workerId: string) => Promise<number>;
+
+  public setLockedBalanceProvider(provider: (workerId: string) => Promise<number>): void {
+    this.lockedBalanceProvider = provider;
+  }
+
+  public async getLockedBalance(workerId: string): Promise<number> {
+    if (this.lockedBalanceProvider) {
+      return this.lockedBalanceProvider(workerId);
+    }
+    return 0;
+  }
 
   public async getOrCreateWallet(workerId: string): Promise<WorkerWallet> {
     let wallet = this.wallets.get(workerId);
@@ -35,6 +47,8 @@ export class InMemoryWalletRepository implements WalletPort {
   public async findTransactionsByWorkerId(workerId: string): Promise<WalletTransaction[]> {
     return this.transactions
       .filter((tx) => tx.workerId === workerId)
+      .slice()
+      .reverse()
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 

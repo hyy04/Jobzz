@@ -187,3 +187,87 @@ export class SubmissionNotFoundError extends DomainError {
   }
 }
 
+/**
+ * Các lỗi miền nghiệp vụ cho tính năng wallet-and-withdrawal
+ * @ears .sdd/features/wallet-and-withdrawal/SPEC.md#6-xu-ly-loi--ma-tran-loi-rfc-7807
+ */
+export class InsufficientWalletBalanceError extends DomainError {
+  readonly errorCode = 'INSUFFICIENT_WALLET_BALANCE';
+  readonly statusCode = 400;
+  constructor(balanceOrMessage?: number | string, required?: number) {
+    let msg = 'Số dư Xu khả dụng không đủ để thực hiện yêu cầu rút tiền này.';
+    if (typeof balanceOrMessage === 'number' && typeof required === 'number') {
+      msg = `Số dư khả dụng (${balanceOrMessage.toLocaleString('vi-VN')} Xu) không đủ để rút ${required.toLocaleString('vi-VN')} Xu.`;
+    } else if (typeof balanceOrMessage === 'string') {
+      msg = balanceOrMessage;
+    }
+    super(msg);
+  }
+}
+
+export class MinimumWithdrawalNotMetError extends DomainError {
+  readonly errorCode = 'MINIMUM_WITHDRAWAL_NOT_MET';
+  readonly statusCode = 400;
+  constructor(amountOrMessage?: number | string, min = 10000) {
+    let msg = `Hạn mức rút tiền tối thiểu là ${min.toLocaleString('vi-VN')} Xu (tương đương ${min.toLocaleString('vi-VN')} VNĐ).`;
+    if (typeof amountOrMessage === 'number') {
+      msg = `Số Xu yêu cầu rút (${amountOrMessage.toLocaleString('vi-VN')} Xu) chưa đạt hạn mức tối thiểu (${min.toLocaleString('vi-VN')} Xu).`;
+    } else if (typeof amountOrMessage === 'string') {
+      msg = amountOrMessage;
+    }
+    super(msg);
+  }
+}
+
+export class PendingWithdrawalExistsError extends DomainError {
+  readonly errorCode = 'PENDING_WITHDRAWAL_EXISTS';
+  readonly statusCode = 409;
+  constructor(workerIdOrMessage?: string, pendingId?: string) {
+    let msg = 'Bạn đang có một yêu cầu rút tiền đang chờ xử lý. Vui lòng đợi hoàn tất trước khi tạo lệnh mới.';
+    if (workerIdOrMessage && pendingId) {
+      msg = `Người làm [${workerIdOrMessage}] đang có một yêu cầu rút tiền [${pendingId}] đang chờ xử lý.`;
+    } else if (workerIdOrMessage) {
+      msg = workerIdOrMessage;
+    }
+    super(msg);
+  }
+}
+
+export class WithdrawalAlreadyProcessedError extends DomainError {
+  readonly errorCode = 'WITHDRAWAL_ALREADY_PROCESSED';
+  readonly statusCode = 409;
+  constructor(idOrMessage?: string, currentStatus?: string) {
+    let msg = 'Yêu cầu rút tiền này đã được xử lý trước đó, không thể thao tác lại.';
+    if (idOrMessage && currentStatus) {
+      msg = `Yêu cầu rút tiền [${idOrMessage}] đã ở trạng thái [${currentStatus}], không thể xử lý lại.`;
+    } else if (idOrMessage) {
+      msg = idOrMessage;
+    }
+    super(msg);
+  }
+}
+
+export class WithdrawalValidationError extends DomainError {
+  readonly errorCode = 'VALIDATION_ERROR';
+  readonly statusCode = 400;
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+export class WithdrawalNotFoundError extends DomainError {
+  readonly errorCode = 'WITHDRAWAL_NOT_FOUND';
+  readonly statusCode = 404;
+  constructor(message = 'Không tìm thấy thông tin yêu cầu rút tiền yêu cầu.') {
+    super(message);
+  }
+}
+
+export class InvalidRejectionReasonError extends DomainError {
+  readonly errorCode = 'INVALID_REJECTION_REASON';
+  readonly statusCode = 400;
+  constructor(message = 'Lý do từ chối yêu cầu rút tiền phải có độ dài từ 10 đến 500 ký tự.') {
+    super(message);
+  }
+}
+

@@ -44,6 +44,45 @@ export class SubmissionReviewModal {
     const submittedAtFormatted = sub.submitted_at
       ? new Date(sub.submitted_at).toLocaleString('vi-VN')
       : 'Chưa xác định';
+    const reviewedAtFormatted = sub.reviewed_at
+      ? new Date(sub.reviewed_at).toLocaleString('vi-VN')
+      : null;
+
+    // Header badge trạng thái
+    let statusHeaderBadge = '';
+    let statusBannerHtml = '';
+    const isSubmitted = sub.status === 'SUBMITTED';
+    const isRejected = sub.status === 'REJECTED';
+    const isApproved = sub.status === 'APPROVED';
+
+    if (isRejected) {
+      statusHeaderBadge = '<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">❌ Đã từ chối (REJECTED)</span>';
+      statusBannerHtml = `
+        <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 space-y-2 text-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1 font-bold text-rose-800">
+            <span class="flex items-center space-x-1.5">
+              <span>⚠️ Bài nộp này đã bị Quản trị viên từ chối</span>
+            </span>
+            ${reviewedAtFormatted ? `<span class="text-rose-600/80 font-normal text-[11px]">Thời gian từ chối: ${reviewedAtFormatted}</span>` : ''}
+          </div>
+          <div class="bg-white p-3 rounded-lg border border-rose-100 text-slate-800 space-y-1">
+            <span class="text-[11px] font-bold text-rose-700 uppercase tracking-wider block">Lý do từ chối:</span>
+            <p class="font-medium whitespace-pre-wrap break-words text-rose-950">${escapeHtml(sub.rejection_reason || 'Không có lý do cụ thể')}</p>
+          </div>
+          ${sub.reviewer_id ? `<div class="text-[11px] text-slate-500 font-mono">Người thực hiện thẩm định: <span class="font-bold text-slate-700">${escapeHtml(sub.reviewer_id)}</span></div>` : ''}
+        </div>
+      `;
+    } else if (isApproved) {
+      statusHeaderBadge = '<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✅ Đã phê duyệt (APPROVED)</span>';
+      statusBannerHtml = `
+        <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium flex items-center justify-between flex-wrap gap-2">
+          <span>✅ Bài nộp đã được phê duyệt thành công. Worker (${safeWorkerId}) đã được cộng <strong class="text-emerald-800">+${rewardFormatted} Xu</strong> vào ví.</span>
+          ${reviewedAtFormatted ? `<span class="text-[11px] text-emerald-700">Duyệt lúc: ${reviewedAtFormatted}</span>` : ''}
+        </div>
+      `;
+    } else {
+      statusHeaderBadge = '<span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">⏳ Chờ duyệt (SUBMITTED)</span>';
+    }
 
     const proofsHtml = (sub.submitted_proofs || [])
       .map((proof, idx) => {
@@ -94,7 +133,7 @@ export class SubmissionReviewModal {
           <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
             <div>
               <div class="flex items-center space-x-2">
-                <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Chờ duyệt (SUBMITTED)</span>
+                ${statusHeaderBadge}
                 <span class="text-xs font-mono text-slate-400">#${safeClaimId.slice(0, 8)}</span>
               </div>
               <h3 class="text-lg font-black text-slate-800 mt-1 truncate">${safeTitle}</h3>
@@ -106,6 +145,8 @@ export class SubmissionReviewModal {
 
           <!-- Body Scrollable -->
           <div class="px-6 py-5 overflow-y-auto space-y-5 flex-1">
+            ${statusBannerHtml}
+
             <!-- Metadata Cards -->
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3.5 bg-slate-100/70 border border-slate-200/80 rounded-xl text-xs">
               <div>
@@ -117,7 +158,7 @@ export class SubmissionReviewModal {
                 <span class="font-bold text-slate-800">${submittedAtFormatted}</span>
               </div>
               <div class="col-span-2 sm:col-span-1">
-                <span class="text-slate-500 block">Thù lao phê duyệt:</span>
+                <span class="text-slate-500 block">Thù lao nhiệm vụ:</span>
                 <span class="font-black text-amber-600 font-mono text-sm">+${rewardFormatted} Xu</span>
               </div>
             </div>
@@ -133,20 +174,33 @@ export class SubmissionReviewModal {
 
           <!-- Footer Actions -->
           <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
-            <button id="btn-open-reject-view" class="px-4 py-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl hover:bg-rose-100 transition cursor-pointer flex items-center space-x-1.5">
-              <svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-              <span>Từ chối bài nộp</span>
-            </button>
+            ${
+              isSubmitted
+                ? `
+              <button id="btn-open-reject-view" class="px-4 py-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl hover:bg-rose-100 transition cursor-pointer flex items-center space-x-1.5">
+                <svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                <span>Từ chối bài nộp</span>
+              </button>
 
-            <div class="flex items-center space-x-3">
-              <button id="btn-cancel-review" class="px-4 py-2 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-100 transition cursor-pointer">
+              <div class="flex items-center space-x-3">
+                <button id="btn-cancel-review" class="px-4 py-2 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-100 transition cursor-pointer">
+                  Đóng
+                </button>
+                <button id="btn-confirm-approve" class="px-5 py-2 text-xs font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 shadow-sm transition cursor-pointer flex items-center space-x-1.5">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                  <span>Phê duyệt & Cộng Xu</span>
+                </button>
+              </div>
+            `
+                : `
+              <div class="text-xs text-slate-400 italic">
+                Chế độ xem lại chi tiết bài nộp ${isRejected ? 'đã từ chối' : 'đã phê duyệt'}
+              </div>
+              <button id="btn-cancel-review" class="px-5 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-100 transition cursor-pointer shadow-2xs">
                 Đóng
               </button>
-              <button id="btn-confirm-approve" class="px-5 py-2 text-xs font-bold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 shadow-sm transition cursor-pointer flex items-center space-x-1.5">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-                <span>Phê duyệt & Cộng Xu</span>
-              </button>
-            </div>
+            `
+            }
           </div>
         </div>
       </div>

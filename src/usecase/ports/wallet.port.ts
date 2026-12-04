@@ -39,5 +39,10 @@ export interface WalletPort {
     amount: number,
     details: { referenceId?: string; description: string; now?: Date }
   ): Promise<{ wallet: WorkerWallet; transaction: WalletTransaction }>;
+
+  /**
+   * Lấy tổng số Xu đang bị tạm khóa ở các lệnh rút tiền PENDING_PAYOUT
+   */
+  getLockedBalance(workerId: string): Promise<number>;
 }
 
